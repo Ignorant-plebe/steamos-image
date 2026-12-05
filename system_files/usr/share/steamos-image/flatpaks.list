@@ -1,0 +1,7 @@
+# Flatpak-програми з Flathub, що ставляться системно при першому завантаженні.
+# Зміна цього списку → після оновлення образу служба доставить нові (видаляти старі не буде).
+com.brave.Browser
+com.discordapp.Discord
+org.telegram.desktop
+org.blender.Blender
+com.github.qarmin.czkawka

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Ставить Flatpak-програми зі списку. Повторний запуск лише якщо список змінився.
+set -euo pipefail
+
+LIST=/usr/share/steamos-image/flatpaks.list
+STATE_DIR=/var/lib/steamos-image
+STAMP="$STATE_DIR/flatpaks.sha256"
+
+mkdir -p "$STATE_DIR"
+HASH=$(sha256sum "$LIST" | cut -d' ' -f1)
+if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$HASH" ]]; then
+    echo "Список Flatpak не змінився, нічого робити."
+    exit 0
+fi
+
+flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+mapfile -t APPS < <(grep -vE '^\s*(#|$)' "$LIST")
+if (( ${#APPS[@]} )); then
+    flatpak install --system --noninteractive --or-update flathub "${APPS[@]}"
+fi
+
+echo "$HASH" > "$STAMP"

@@ -1,0 +1,15 @@
+[Unit]
+Description=Встановлення базових Flatpak-програм образу steamos-image
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/steamos-image-flatpaks
+# Без мережі чи при збої — повтор щохвилини.
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

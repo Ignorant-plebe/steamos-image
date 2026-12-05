@@ -1,0 +1,13 @@
+[Unit]
+Description=Встановлення Claude Code (рідний інсталятор у ~/.local)
+ConditionPathExists=!%h/.local/bin/claude
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
+Restart=on-failure
+RestartSec=120
+
+[Install]
+WantedBy=default.target
