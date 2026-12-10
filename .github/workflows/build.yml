@@ -117,6 +117,7 @@ jobs:
             cat /usr/share/steamos-image/flatpaks.list /usr/share/steamos-image/flatpaks.d/*.list
             if rpm -q ublue-os-media-automount-udev; then exit 1; fi
             systemctl is-enabled ublue-os-media-automount.service || true
+            if ls /usr/lib/udev/rules.d/ | grep -iE "automount"; then exit 1; fi
             grep -n rtcsync /etc/chrony.conf || echo "chrony.conf: no rtcsync"
             systemctl is-enabled steamos-net-hostname.service
             cat /usr/lib/systemd/journald.conf.d/50-steamos-net.conf

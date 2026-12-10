@@ -47,6 +47,9 @@ if rpm -q ublue-os-media-automount-udev; then
     dnf5 remove -y ublue-os-media-automount-udev
 fi
 systemctl mask ublue-os-media-automount.service
+# SteamOS rules from jupiter-hw-support mount every mmcblk* (internal eMMC on cheap laptops)
+# and sd* labelled steamgames; the hwsupport script runs as root, so remove them.
+rm -f /usr/lib/udev/rules.d/99-steamos-automount.rules /usr/lib/udev/rules.d/99-framework-steam-automount.rules
 
 # RTC не пишемо: chrony з rtcsync вмикає 11-хвилинну синхронізацію ядра в RTC.
 if [[ -f /etc/chrony.conf ]]; then

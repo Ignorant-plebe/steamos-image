@@ -1,4 +1,5 @@
-# Внутрішні диски клієнта (SATA, NVMe, SCSI/SAS) приховані від udisks: файловий менеджер
+# Внутрішні диски клієнта (SATA, NVMe, SCSI/SAS, eMMC, а з ними й SD-карти) приховані від udisks: файловий менеджер
 # їх не показує й не монтує. Свій SSD у кейсі — USB, його правило не зачіпає.
 # root і далі може змонтувати будь-що вручну.
 SUBSYSTEM=="block", ENV{ID_BUS}=="ata|nvme|scsi", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+SUBSYSTEM=="block", KERNEL=="mmcblk*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
