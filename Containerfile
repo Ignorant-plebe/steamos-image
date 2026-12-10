@@ -1,12 +1,15 @@
+# Варіанти задає матриця в .github/workflows/build.yml:
+#   main — bazzite-nvidia-open (ігри, дім); net — bazzite без NVIDIA (діагностика мереж).
+# Global ARG: must precede the first FROM to be usable in a later FROM.
+ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
+
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 COPY system_files_net /system_files_net
 
-# Base Image. Варіанти задає матриця в .github/workflows/build.yml:
-#   main — bazzite-nvidia-open (ігри, дім); net — bazzite без NVIDIA (діагностика мереж).
-ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
+# Base Image (BASE_IMAGE — global ARG at the top of the file)
 FROM ${BASE_IMAGE}
 # ARG before FROM is only visible to FROM; redeclare so build.sh gets it as env.
 ARG VARIANT=main
