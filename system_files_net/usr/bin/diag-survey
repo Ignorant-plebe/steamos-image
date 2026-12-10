@@ -1,0 +1,104 @@
+#!/bin/bash
+# Збір даних по ділянках, без Claude. Лише читання й короткі виміри, у мережі клієнта нічого не змінює.
+#   diag-survey <інтерфейс клієнта> [ціль ...]
+# Цілі для mtr за замовчуванням: шлюз, 1.1.1.1, 8.8.8.8. Результат — тека raw/survey-<час> у сесії.
+# Порядок: фізика → IP/DHCP/DNS → LAN (шлюз, ARP, DHCP-сервери, LLDP) → шум L2 (петлі) → шлях → Wi-Fi.
+set -uo pipefail
+
+IF=${1:-}
+[[ -n "$IF" ]] || { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; ip -br link; exit 1; }
+shift
+ip link show "$IF" >/dev/null || exit 1
+
+BASE=${DIAG_SESSION:-$PWD}
+OUT="$BASE/raw/survey-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$OUT"
+echo "Результат: $OUT"
+sudo -v || exit 1
+
+# Every check: own file, header with the exact command, never aborts the whole survey.
+run() {
+    local file=$1; shift
+    { echo "\$ $*"; "$@" 2>&1; echo "[код $?]"; echo; } >> "$OUT/$file"
+}
+have() { command -v "$1" >/dev/null; }
+
+GW=$(ip -4 route show default dev "$IF" | awk '{print $3; exit}')
+WIRELESS=0; [[ -d "/sys/class/net/$IF/wireless" ]] && WIRELESS=1
+
+echo "[0] meta"
+run 00-meta.txt date -Is
+run 00-meta.txt hostname
+run 00-meta.txt uname -r
+run 00-meta.txt sh -c 'grep -E "^(PRETTY_NAME|IMAGE_VERSION|VERSION)=" /usr/lib/os-release'
+run 00-meta.txt ip -br link
+run 00-meta.txt diag-measure status
+
+echo "[1] фізика: $IF"
+run 10-phys.txt ip -s -s link show "$IF"
+if (( WIRELESS )); then
+    have iw && run 10-phys.txt iw dev "$IF" link
+else
+    run 10-phys.txt ethtool "$IF"
+    run 10-phys.txt ethtool -i "$IF"
+    run 10-phys.txt sudo ethtool -S "$IF"
+    run 10-phys.txt sudo ethtool -a "$IF"
+fi
+run 10-phys.txt sh -c "sudo dmesg --ctime | grep -iE '$IF|link is (up|down)' | tail -30"
+
+echo "[2] IP, DHCP, DNS"
+run 20-ip.txt ip addr show "$IF"
+run 20-ip.txt ip route
+run 20-ip.txt ip -6 route
+run 20-ip.txt nmcli -f GENERAL,IP4,DHCP4,IP6 device show "$IF"
+run 20-ip.txt resolvectl status "$IF"
+run 20-ip.txt resolvectl query --interface="$IF" example.com
+run 20-ip.txt resolvectl query --interface="$IF" mikrotik.com
+
+echo "[3] LAN: шлюз ${GW:-немає}, сусіди, DHCP-сервери, LLDP"
+if [[ -n "$GW" ]]; then
+    # 100 pings at 10/s: loss and jitter to the first hop are the base for everything further out.
+    run 30-lan.txt sudo fping -I "$IF" -c 100 -p 100 -q "$GW"
+    run 30-lan.txt ip neigh show dev "$IF"
+fi
+run 30-lan.txt sudo arp-scan -I "$IF" --localnet --retry=2
+# More than one DHCPOFFER from different servers = rogue DHCP.
+run 30-lan.txt sudo nmap -e "$IF" --script broadcast-dhcp-discover --script-args broadcast-dhcp-discover.timeout=10
+if ! (( WIRELESS )); then
+    started=0
+    if ! systemctl is-active -q lldpd; then sudo systemctl start lldpd && started=1; fi
+    echo "    LLDP/CDP: чекаю 35 с на анонс комутатора..."
+    sleep 35
+    run 30-lan.txt sudo lldpcli show neighbors details
+    (( started )) && sudo systemctl stop lldpd
+fi
+
+echo "[4] шум L2 (петлі, шторми): 20 с захоплення заголовків"
+PCAP="$OUT/40-l2.pcap"
+sudo timeout 20 tcpdump -i "$IF" -nn -s 96 -w "$PCAP" 2>> "$OUT/40-l2.txt"
+sudo chown "$(id -u):$(id -g)" "$PCAP" 2>/dev/null
+for f in "" "ether broadcast" "ether multicast" "arp" "stp" "ether proto 0x88cc" "udp port 67 or udp port 68" "icmp6"; do
+    # shellcheck disable=SC2086 # filter words are meant to split into tcpdump args
+    n=$(tcpdump -r "$PCAP" -nn ${f:+$f} 2>/dev/null | wc -l)
+    printf '%-30s %s\n' "${f:-усього}" "$n" >> "$OUT/40-l2.txt"
+done
+# Top talkers by source MAC: one MAC flooding broadcast is the usual loop/storm signature.
+run 40-l2.txt sh -c "tcpdump -r '$PCAP' -nn -e 2>/dev/null | awk '{print \$2}' | sort | uniq -c | sort -rn | head -15"
+
+echo "[5] шлях: mtr"
+TARGETS=("$@")
+(( ${#TARGETS[@]} )) || TARGETS=(${GW:+"$GW"} 1.1.1.1 8.8.8.8)
+for t in "${TARGETS[@]}"; do
+    run 50-path.txt sudo mtr -I "$IF" -rwbz -c 60 -i 0.5 "$t"
+done
+
+if (( WIRELESS )) || ls /sys/class/net/*/wireless >/dev/null 2>&1; then
+    echo "[6] Wi-Fi: ефір"
+    run 60-wifi.txt nmcli -f IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,BARS,SECURITY device wifi list --rescan yes
+    have iw && (( WIRELESS )) && run 60-wifi.txt iw dev "$IF" station dump
+fi
+
+echo
+echo "Готово: $OUT"
+ls -1 "$OUT"
+echo "Пропускна здатність — окремо, по ділянках: just iperf / just flent / btest на MikroTik (див. CLAUDE.md)."

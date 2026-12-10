@@ -1,0 +1,14 @@
+[Unit]
+Description=Нейтральне ім'я хоста для роботи в чужих мережах
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target NetworkManager.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+# /etc/hostname from an installer survives bootc switch (local /etc wins), so enforce it each boot.
+ExecStart=/bin/sh -c 'echo netdiag > /etc/hostname && hostname netdiag'
+
+[Install]
+WantedBy=sysinit.target

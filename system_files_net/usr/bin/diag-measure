@@ -1,0 +1,83 @@
+#!/bin/bash
+# Режим виміру: прибрати власний фоновий трафік, щоб не псувати вимірювання.
+#   diag-measure on      зупинити оновлення, Flatpak-службу, tailscaled, Steam та ін.
+#   diag-measure off     повернути лише те, що було запущено до `on`
+#   diag-measure status  що з цього списку зараз працює + чужі з'єднання
+set -euo pipefail
+
+STATE=/run/diag/.measure-stopped
+# Missing units are skipped: names differ between Bazzite releases.
+SYSTEM_UNITS=(
+    uupd.timer uupd.service
+    rpm-ostreed-automatic.timer rpm-ostreed-automatic.service
+    bootc-fetch-apply-updates.timer bootc-fetch-apply-updates.service
+    flatpak-system-update.timer flatpak-system-update.service
+    steamos-image-flatpaks.service
+    packagekit.service fwupd.service fwupd-refresh.timer
+    tailscaled.service
+    avahi-daemon.socket avahi-daemon.service
+)
+USER_UNITS=(flatpak-user-update.timer flatpak-user-update.service claude-code-install.service)
+PROCS=(steam steamwebhelper)
+
+exists() { systemctl "$@" cat "${UNIT}" >/dev/null 2>&1; }
+
+cmd_on() {
+    sudo -v
+    : > "$STATE.tmp"
+    for UNIT in "${SYSTEM_UNITS[@]}"; do
+        exists || continue
+        if systemctl is-active -q "$UNIT"; then
+            sudo systemctl stop "$UNIT" && echo "system $UNIT" >> "$STATE.tmp" && echo "зупинено: $UNIT"
+        fi
+    done
+    for UNIT in "${USER_UNITS[@]}"; do
+        exists --user || continue
+        if systemctl --user is-active -q "$UNIT"; then
+            systemctl --user stop "$UNIT" && echo "user $UNIT" >> "$STATE.tmp" && echo "зупинено: $UNIT (user)"
+        fi
+    done
+    for p in "${PROCS[@]}"; do
+        if pgrep -x "$p" >/dev/null; then
+            pkill -x "$p" && echo "proc $p" >> "$STATE.tmp" && echo "завершено: $p"
+        fi
+    done
+    mv "$STATE.tmp" "$STATE"
+    echo
+    cmd_status
+}
+
+cmd_off() {
+    [[ -f "$STATE" ]] || { echo "Режим виміру не вмикався."; exit 0; }
+    while read -r kind name; do
+        case "$kind" in
+            system) sudo systemctl start "$name" && echo "запущено: $name" ;;
+            user) systemctl --user start "$name" && echo "запущено: $name (user)" ;;
+            proc) echo "не перезапускаю $name — за потреби вручну" ;;
+        esac
+    done < "$STATE"
+    rm -f "$STATE"
+}
+
+cmd_status() {
+    echo "== Працюють із мого списку:"
+    for UNIT in "${SYSTEM_UNITS[@]}"; do
+        systemctl is-active -q "$UNIT" 2>/dev/null && echo "  $UNIT"
+    done
+    for UNIT in "${USER_UNITS[@]}"; do
+        systemctl --user is-active -q "$UNIT" 2>/dev/null && echo "  $UNIT (user)"
+    done
+    for p in "${PROCS[@]}"; do pgrep -x "$p" >/dev/null && echo "  процес $p"; done
+    echo "== Встановлені TCP/UDP-з'єднання назовні (мають бути лише вимірювання і Claude):"
+    ss -tunpH state established 2>/dev/null | awk '{print "  "$0}' | head -40
+    echo "== Маршрути за замовчуванням (Claude — через свій канал, нижча метрика):"
+    ip route show default | awk '{print "  "$0}'
+    return 0
+}
+
+case "${1:-}" in
+    on) cmd_on ;;
+    off) cmd_off ;;
+    status) cmd_status ;;
+    *) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

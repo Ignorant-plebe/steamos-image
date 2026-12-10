@@ -2,9 +2,14 @@
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
+COPY system_files_net /system_files_net
 
-# Base Image
-FROM ghcr.io/ublue-os/bazzite-nvidia-open:stable
+# Base Image. Варіанти задає матриця в .github/workflows/build.yml:
+#   main — bazzite-nvidia-open (ігри, дім); net — bazzite без NVIDIA (діагностика мереж).
+ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
+FROM ${BASE_IMAGE}
+# ARG before FROM is only visible to FROM; redeclare so build.sh gets it as env.
+ARG VARIANT=main
 ## Other possible base images include:
 # FROM ghcr.io/ublue-os/bazzite:testing
 # FROM ghcr.io/ublue-os/aurora:stable

@@ -1,0 +1,72 @@
+#!/bin/bash
+# Знімок стану MikroTik через SSH лише командами print/monitor/export (без змін).
+#   diag-mikrotik <адреса> [користувач]     користувач за замовчуванням: diag
+# Користувач на роутері — з групою лише для читання (див. CLAUDE.md, «MikroTik»).
+# Результат — raw/mikrotik-<адреса>-<час>.txt у сесії. known_hosts — теж у сесії.
+set -uo pipefail
+
+HOST=${1:-}
+USER_RO=${2:-diag}
+[[ -n "$HOST" ]] || { sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+BASE=${DIAG_SESSION:-$PWD}
+mkdir -p "$BASE/raw"
+OUT="$BASE/raw/mikrotik-$HOST-$(date +%Y%m%d-%H%M%S).txt"
+
+# One multiplexed connection: password/key asked once, not per command.
+SSH_OPTS=(-o UserKnownHostsFile="$BASE/.known_hosts" -o StrictHostKeyChecking=accept-new
+          -o ControlMaster=auto -o ControlPath="$BASE/.ssh-%C" -o ControlPersist=120
+          -o ConnectTimeout=10)
+SSH=(ssh "${SSH_OPTS[@]}" "$USER_RO@$HOST")
+
+ros() {
+    # Without a tty RouterOS does not page, so no `without-paging` (not every command accepts it).
+    { echo "### $*"; "${SSH[@]}" "$*" 2>&1; echo; } >> "$OUT"
+}
+
+"${SSH[@]}" '/system resource print' > /dev/null || { echo "SSH не вдалося"; exit 1; }
+VER=$("${SSH[@]}" ':put [/system resource get version]' 2>/dev/null | tr -d '\r')
+echo "RouterOS $VER → $OUT"
+
+CMDS=(
+    "/system resource print"
+    "/system routerboard print"
+    "/system health print"
+    "/system clock print"
+    "/interface print detail"
+    "/interface print stats-detail"
+    "/interface ethernet print detail"
+    "/interface ethernet print stats"
+    "/interface ethernet monitor [find] once"
+    "/interface bridge print detail"
+    "/interface bridge port print detail"
+    "/interface bridge host print count-only"
+    "/ip address print"
+    "/ip route print detail"
+    "/ip dns print"
+    "/ip dhcp-server print"
+    "/ip dhcp-server lease print count-only"
+    "/ip dhcp-client print detail"
+    "/ip firewall nat print"
+    "/ip firewall filter print stats"
+    "/ip firewall connection print count-only"
+    "/ip firewall connection tracking print"
+    "/queue simple print stats"
+    "/queue tree print stats"
+    "/queue type print"
+    "/interface pppoe-client print detail"
+    "/interface wifi registration-table print"
+    "/interface wireless registration-table print"
+    "/tool profile duration=5"
+    "/log print"
+)
+for c in "${CMDS[@]}"; do
+    echo "  $c"
+    ros "$c"
+done
+
+# Export: v7 hides secrets by default; v6 needs hide-sensitive.
+if [[ "$VER" == 6.* ]]; then ros "/export hide-sensitive terse"; else ros "/export terse"; fi
+
+ssh "${SSH_OPTS[@]}" -O exit "$USER_RO@$HOST" 2>/dev/null
+echo "Готово: $OUT"

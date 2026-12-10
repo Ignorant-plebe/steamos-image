@@ -1,0 +1,4 @@
+# Лише у варіанті net. Wireshark з Flatpak не захоплює наживо (пісочниця):
+# захоплення — tcpdump у теці сесії, Wireshark лише відкриває pcap.
+org.wireshark.Wireshark
+com.mikrotik.WinBox

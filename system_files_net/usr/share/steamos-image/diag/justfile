@@ -1,0 +1,66 @@
+# Команди сесії діагностики. Працюють і без Claude. Усе пишеться в raw/ цієї теки (tmpfs).
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+[private]
+default:
+    @just --list
+
+# Інтерфейси, адреси, маршрути
+ifaces:
+    ip -br link
+    ip -br addr
+    ip route
+
+# Повний збір по ділянках: just survey enp1s0 [цілі mtr]
+survey iface *targets:
+    diag-survey {{ iface }} {{ targets }}
+
+# Прибрати свій фоновий трафік перед вимірами
+measure-on:
+    diag-measure on
+
+# Повернути служби після вимірів
+measure-off:
+    diag-measure off
+
+# Хто зараз шумить із мого боку
+measure-status:
+    diag-measure status
+
+# TCP в обидва боки + UDP (втрати, джитер): just iperf enp1s0 192.168.88.10
+iperf iface host secs="20" udp_rate="100M":
+    mkdir -p raw
+    iperf3 --bind-dev {{ iface }} -c {{ host }} -t {{ secs }} --get-server-output | tee raw/iperf-{{ host }}-up-$(date +%H%M%S).txt
+    iperf3 --bind-dev {{ iface }} -c {{ host }} -t {{ secs }} -R --get-server-output | tee raw/iperf-{{ host }}-down-$(date +%H%M%S).txt
+    iperf3 --bind-dev {{ iface }} -c {{ host }} -t {{ secs }} -u -b {{ udp_rate }} | tee raw/iperf-{{ host }}-udp-$(date +%H%M%S).txt
+
+# Затримка під навантаженням (bufferbloat): just flent enp1s0 [netserver]
+flent iface host="netperf-eu.bufferbloat.net" secs="60":
+    mkdir -p raw
+    flent rrul -l {{ secs }} -H {{ host }} -D raw -t {{ iface }} -f summary \
+        --local-bind "$(ip -4 -br addr show {{ iface }} | awk '{print $3}' | cut -d/ -f1)" \
+        | tee raw/flent-{{ host }}-$(date +%H%M%S).txt
+
+# Шлях до цілі через інтерфейс клієнта
+mtr iface host count="100":
+    mkdir -p raw
+    sudo mtr -I {{ iface }} -rwbz -c {{ count }} -i 0.5 {{ host }} | tee raw/mtr-{{ host }}-$(date +%H%M%S).txt
+
+# Знімок MikroTik лише для читання: just mikrotik 192.168.88.1 [користувач]
+mikrotik host user="diag":
+    diag-mikrotik {{ host }} {{ user }}
+
+# Захоплення лише заголовків (snaplen 128): just capture enp1s0 60 "not port 22"
+capture iface secs="60" filter="":
+    mkdir -p raw
+    sudo timeout {{ secs }} tcpdump -i {{ iface }} -nn -s 128 -w raw/cap-{{ iface }}-$(date +%H%M%S).pcap {{ filter }} || true
+    sudo chown -R "$(id -u):$(id -g)" raw
+
+# Що зараз у сесії
+status:
+    diag-session status
+
+# Кінець візиту: спершу віддати звіт, потім стерти
+end:
+    diag-session end

@@ -22,8 +22,33 @@ concurrency:
 
 jobs:
   build_push:
-    name: Build and push image
+    name: Build and push ${{ matrix.image_name }}
     runs-on: ubuntu-26.04
+
+    # Два варіанти з одного Containerfile: main (nvidia-open, ігри) і net (без NVIDIA, діагностика мереж).
+    # fail-fast off: a broken net build must not cancel the main one.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image_name: steamos-image
+            base_image: ghcr.io/ublue-os/bazzite-nvidia-open:stable
+            variant: main
+            image_desc: "Bazzite KDE + NVIDIA open з базовими програмами"
+            image_keywords: "bootc,bazzite,nvidia,kde"
+          - image_name: steamos-image-net
+            base_image: ghcr.io/ublue-os/bazzite:stable
+            variant: net
+            image_desc: "Bazzite KDE без NVIDIA: переносна діагностика мереж"
+            image_keywords: "bootc,bazzite,kde,network,diagnostics"
+
+    # just's dotenv-load does not override variables already in the environment.
+    env:
+      IMAGE_NAME: ${{ matrix.image_name }}
+      BASE_IMAGE: ${{ matrix.base_image }}
+      VARIANT: ${{ matrix.variant }}
+      IMAGE_DESC: ${{ matrix.image_desc }}
+      IMAGE_KEYWORDS: ${{ matrix.image_keywords }}
 
     permissions:
       contents: read
@@ -73,6 +98,37 @@ jobs:
           just build \
             ${IMAGE_NAME} \
             ${DEFAULT_TAG}
+
+      - name: Shellcheck net scripts
+        if: matrix.variant == 'net'
+        run: |
+          shellcheck -S warning build_files/build.sh system_files/usr/libexec/steamos-image-flatpaks system_files_net/usr/bin/diag-*
+
+      # PRs never push, so this is where the net image gets checked.
+      - name: Verify net image
+        if: matrix.variant == 'net'
+        run: |
+          set -euo pipefail
+          podman run --rm --cap-add NET_RAW --cap-add NET_ADMIN "${IMAGE_NAME}:${DEFAULT_TAG}" bash -euxc '
+            rpm -q $(cat /usr/share/steamos-image/net-packages.list) netperf
+            ls -l /usr/bin/diag-*
+            for f in /usr/bin/diag-*; do bash -n "$f"; done
+            just --justfile /usr/share/steamos-image/diag/justfile --working-directory /tmp --list
+            cat /usr/share/steamos-image/flatpaks.list /usr/share/steamos-image/flatpaks.d/*.list
+            if rpm -q ublue-os-media-automount-udev; then exit 1; fi
+            systemctl is-enabled ublue-os-media-automount.service || true
+            grep -n rtcsync /etc/chrony.conf || echo "chrony.conf: no rtcsync"
+            systemctl is-enabled steamos-net-hostname.service
+            cat /usr/lib/systemd/journald.conf.d/50-steamos-net.conf
+            echo "--- update/background units present in base (for diag-measure):"
+            systemctl list-unit-files --no-legend | grep -E "uupd|rpm-ostreed-automatic|bootc-fetch|flatpak.*update|fwupd|packagekit|avahi|tailscale|automount" || true
+            systemctl --global list-unit-files --no-legend | grep -E "flatpak|update|claude" || true
+            ls /usr/lib/systemd/system-generators/ /usr/lib/udev/rules.d/ | grep -iE "mount|udisks" || true
+            flent --version
+            netserver -D -4 -L 127.0.0.1 &
+            sleep 2
+            flent rrul -l 5 -H 127.0.0.1 -f summary -D /tmp
+          '
 
       # This is optional, this provides smaller delta updates
       - name: Rechunk with rpm-ostree

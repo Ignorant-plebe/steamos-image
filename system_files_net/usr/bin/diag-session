@@ -1,0 +1,146 @@
+#!/bin/bash
+# Сесія клієнта: усе, що стосується клієнта, живе в /run/diag/<клієнт> (tmpfs, RAM).
+#   diag-session start <клієнт>   створити теку, запам'ятати стан NVRAM і NetworkManager, відкрити shell сесії
+#   diag-session shell            ще один shell у поточній сесії
+#   diag-session status           що є в сесії
+#   diag-session end [--yes]      прибрати свої записи з NVRAM, нові з'єднання NM, стерти теку сесії
+set -euo pipefail
+
+ROOT=/run/diag
+SHARE=/usr/share/steamos-image/diag
+CURRENT="$ROOT/current-$(id -u)"
+ESP_GUID=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+
+die() { echo "diag-session: $*" >&2; exit 1; }
+
+session_dir() {
+    [[ -L "$CURRENT" ]] || die "немає активної сесії (diag-session start <клієнт>)"
+    readlink "$CURRENT"
+}
+
+# PARTUUID of the ESP on the disk we booted from; works through LUKS/btrfs layers.
+own_esp_partuuids() {
+    local src disk
+    src=$(findmnt -nvo SOURCE /sysroot 2>/dev/null || findmnt -nvo SOURCE /)
+    disk=$(lsblk -nsro NAME,TYPE "$src" | awk '$2=="disk"{print $1; exit}')
+    [[ -n "$disk" ]] || return 0
+    lsblk -nro PARTUUID,PARTTYPE "/dev/$disk" | awk -v g="$ESP_GUID" 'tolower($2)==g && $1!=""{print tolower($1)}'
+}
+
+open_shell() {
+    local dir=$1
+    cd "$dir"
+    echo "Сесія: $dir  (Claude: claude, збір: just survey, кінець: diag-session end)"
+    CLAUDE_CONFIG_DIR="$dir/.claude" HISTFILE="$dir/.bash_history" DIAG_SESSION="$dir" \
+        PS1="[diag:$(basename "$dir")] \\w \\$ " exec bash --norc -i
+}
+
+cmd_start() {
+    local name=${1:-}
+    [[ "$name" =~ ^[A-Za-z0-9._-]{1,40}$ ]] || die "назва клієнта: латиниця, цифри, . _ - (до 40 символів)"
+    [[ ! -e "$CURRENT" ]] || die "сесія вже є: $(readlink "$CURRENT"). Спершу diag-session end"
+    [[ -d "$ROOT" ]] || die "$ROOT немає (systemd-tmpfiles не відпрацював?)"
+
+    local dir="$ROOT/$name"
+    mkdir -m 0700 "$dir"
+    ln -s "$dir" "$CURRENT"
+    mkdir -m 0700 "$dir/.claude" "$dir/raw"
+
+    # Runbook як CLAUDE.md: Claude у теці сесії читає його сам.
+    cp "$SHARE/runbook.md" "$dir/CLAUDE.md"
+    cp "$SHARE/justfile" "$dir/justfile"
+    cp "$SHARE/report-template.md" "$dir/report.md"
+
+    # Вхід у Claude без повторного логіну: копія облікових даних власника, історія — лише тут.
+    if [[ -f "$HOME/.claude/.credentials.json" ]]; then
+        install -m 0600 "$HOME/.claude/.credentials.json" "$dir/.claude/.credentials.json"
+    else
+        echo "Увага: ~/.claude/.credentials.json немає — у сесії треба буде увійти в Claude (/login)."
+    fi
+
+    # Стан до сесії: щоб у кінці прибрати лише те, що додали ми.
+    nmcli -g UUID connection show > "$dir/.nm-before" 2>/dev/null || : > "$dir/.nm-before"
+    efibootmgr -v > "$dir/.efi-before" 2>/dev/null || echo "efibootmgr недоступний (не UEFI?)" > "$dir/.efi-before"
+    date -Is > "$dir/.started"
+
+    [[ "$(hostname)" == netdiag ]] || echo "Увага: ім'я хоста '$(hostname)', а не netdiag."
+    open_shell "$dir"
+}
+
+cmd_shell() { open_shell "$(session_dir)"; }
+
+cmd_status() {
+    local dir; dir=$(session_dir)
+    echo "Сесія: $dir, почата $(cat "$dir/.started")"
+    du -sh "$dir"
+    echo "Записи NVRAM, що ведуть на свій ESP (їх прибере end):"
+    efi_own_entries || true
+}
+
+# Boot entries whose device path names our own ESP: only these are ever deleted.
+efi_own_entries() {
+    local uuids
+    uuids=$(own_esp_partuuids)
+    [[ -n "$uuids" ]] || { echo "  свій ESP не знайдено"; return 1; }
+    efibootmgr -v 2>/dev/null | while IFS= read -r line; do
+        [[ "$line" =~ ^Boot([0-9A-Fa-f]{4})\*?[[:space:]] ]] || continue
+        local num=${BASH_REMATCH[1]} low=${line,,}
+        while read -r u; do
+            [[ -n "$u" && "$low" == *"$u"* ]] && { echo "$num ${line:0:140}"; break; }
+        done <<< "$uuids"
+    done
+}
+
+cmd_end() {
+    local yes=0
+    [[ "${1:-}" == --yes ]] && yes=1
+    local dir; dir=$(session_dir)
+
+    echo "== Перед стиранням: звіт і дані клієнта в $dir"
+    ls -la "$dir"
+    if (( ! yes )); then
+        read -r -p "Звіт уже віддано/скопійовано? Стерти сесію й прибрати сліди? [yes/N] " ans
+        [[ "$ans" == yes ]] || die "скасовано"
+    fi
+
+    echo "== NVRAM: записи на свій ESP"
+    local entries
+    entries=$(efi_own_entries || true)
+    if [[ -n "$entries" && "$entries" != *"не знайдено"* ]]; then
+        echo "$entries"
+        while read -r num _; do
+            sudo efibootmgr -q -b "$num" -B && echo "  видалено Boot$num"
+        done <<< "$entries"
+        # BootNext pointing at a deleted entry would make the next boot fail over oddly.
+        sudo efibootmgr -q -N 2>/dev/null || true
+    else
+        echo "  нічого видаляти"
+    fi
+    echo "  BootOrder до сесії:  $(grep -m1 '^BootOrder' "$dir/.efi-before" || echo '?')"
+    echo "  BootOrder зараз:     $(efibootmgr 2>/dev/null | grep -m1 '^BootOrder' || echo '?')"
+
+    echo "== NetworkManager: з'єднання, створені під час сесії"
+    local uuid
+    while read -r uuid; do
+        [[ -n "$uuid" ]] || continue
+        grep -qx "$uuid" "$dir/.nm-before" && continue
+        echo "  видаляю $(nmcli -g connection.id connection show "$uuid" 2>/dev/null) ($uuid)"
+        nmcli connection delete "$uuid" >/dev/null || sudo nmcli connection delete "$uuid" >/dev/null
+    done < <(nmcli -g UUID connection show)
+
+    echo "== Тека сесії (tmpfs)"
+    rm -rf --one-file-system "$dir"
+    rm -f "$CURRENT"
+    # Recent-files lists may name pcap/report files of the client.
+    rm -f "$HOME/.local/share/recently-used.xbel"
+    echo "Готово. Журнал systemd — лише в RAM і зникне при вимкненні."
+    echo "Не стерто надійно: усе, що писалося поза $dir (rm на SSD без LUKS — не стирання)."
+}
+
+case "${1:-}" in
+    start) shift; cmd_start "$@" ;;
+    shell) cmd_shell ;;
+    status) cmd_status ;;
+    end) shift; cmd_end "$@" ;;
+    *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

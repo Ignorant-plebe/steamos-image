@@ -13,6 +13,24 @@
 
 Секретів, входів і ключів в образі немає.
 
+## Варіант `steamos-image-net`
+Той самий образ на `bazzite:stable` без NVIDIA. Для переносного SSD, з яким діагностують мережі (запуск через F12 на чужому ПК).
+- **Мережевий набір:** nmap, iperf3, mtr, fping, tcpdump, ethtool, net-snmp-utils, flent (з netperf), lldpd, arp-scan, iftop, nethogs. Flatpak: Wireshark, WinBox.
+- **Робочий шар:**
+  - внутрішні диски не автомонтуються: автомонтування Bazzite прибрано, правила udev і polkit;
+  - RTC не пишеться (chrony без `rtcsync`);
+  - журнал лише в RAM;
+  - ім'я хоста `netdiag`, без LLMNR/mDNS.
+- **Команди:**
+  - `diag-session start|end` — тека клієнта в tmpfs, Claude з `CLAUDE_CONFIG_DIR` там само; у кінці прибирає свої записи NVRAM і нові з'єднання NM;
+  - `diag-measure on|off` — режим виміру;
+  - `diag-survey`, `diag-mikrotik` — збір даних.
+- **У теці сесії:** `just survey`, `just iperf`, `just flent`, `just mikrotik`; runbook — `CLAUDE.md`.
+
+```
+sudo bootc switch ghcr.io/ignorant-plebe/steamos-image-net:latest
+```
+
 ## Встановлення
 - **ISO наразі не збирається.** Шлях anaconda-iso у bootc-image-builder зламаний для похідних образів Bazzite ([osbuild/image-builder#2866](https://github.com/osbuild/image-builder/issues/2866), [ublue-os/image-template#229](https://github.com/ublue-os/image-template/issues/229)). Поки що: поставити офіційний ISO Bazzite (Desktop, NVIDIA, KDE) і перейти на цей образ командою нижче.
 - **Перехід з наявного Bazzite** (після цього — перезавантаження):
