@@ -75,7 +75,8 @@ fi
 
 echo "[4] шум L2 (петлі, шторми): 20 с захоплення заголовків"
 PCAP="$OUT/40-l2.pcap"
-sudo timeout 20 tcpdump -i "$IF" -nn -s 96 -w "$PCAP" 2>> "$OUT/40-l2.txt"
+# -Z root: tcpdump drops to user tcpdump before opening the file, and the session dir is 0700.
+sudo timeout 20 tcpdump -Z root -i "$IF" -nn -s 96 -w "$PCAP" 2>> "$OUT/40-l2.txt"
 sudo chown "$(id -u):$(id -g)" "$PCAP" 2>/dev/null
 for f in "" "ether broadcast" "ether multicast" "arp" "stp" "ether proto 0x88cc" "udp port 67 or udp port 68" "icmp6"; do
     # shellcheck disable=SC2086 # filter words are meant to split into tcpdump args

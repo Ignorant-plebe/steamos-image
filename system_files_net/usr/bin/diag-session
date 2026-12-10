@@ -18,11 +18,16 @@ session_dir() {
     readlink "$CURRENT"
 }
 
+own_disk() {
+    local src
+    src=$(findmnt -nvo SOURCE /sysroot 2>/dev/null || findmnt -nvo SOURCE /)
+    lsblk -nsro NAME,TYPE "$src" | awk '$2=="disk"{print $1; exit}'
+}
+
 # PARTUUID of the ESP on the disk we booted from; works through LUKS/btrfs layers.
 own_esp_partuuids() {
-    local src disk
-    src=$(findmnt -nvo SOURCE /sysroot 2>/dev/null || findmnt -nvo SOURCE /)
-    disk=$(lsblk -nsro NAME,TYPE "$src" | awk '$2=="disk"{print $1; exit}')
+    local disk
+    disk=$(own_disk)
     [[ -n "$disk" ]] || return 0
     lsblk -nro PARTUUID,PARTTYPE "/dev/$disk" | awk -v g="$ESP_GUID" 'tolower($2)==g && $1!=""{print tolower($1)}'
 }
@@ -64,6 +69,10 @@ cmd_start() {
     date -Is > "$dir/.started"
 
     [[ "$(hostname)" == netdiag ]] || echo "Увага: ім'я хоста '$(hostname)', а не netdiag."
+    # A locally modified chrony.conf survives bootc switch, and with it rtcsync.
+    if grep -qE '^\s*rtcsync' /etc/chrony.conf 2>/dev/null; then
+        echo "Увага: у /etc/chrony.conf увімкнено rtcsync — годинник клієнта (RTC) буде переписано."
+    fi
     open_shell "$dir"
 }
 
@@ -104,8 +113,15 @@ cmd_end() {
     fi
 
     echo "== NVRAM: записи на свій ESP"
-    local entries
-    entries=$(efi_own_entries || true)
+    local entries tran
+    tran=$(lsblk -dno TRAN "/dev/$(own_disk)" 2>/dev/null | tr -d ' ')
+    # Installed on an internal disk (home A400): its NVRAM entry is the real boot entry, keep it.
+    if [[ "$tran" != usb ]]; then
+        echo "  система не з USB-диска (транспорт: ${tran:-?}) — NVRAM не чіпаю"
+        entries=""
+    else
+        entries=$(efi_own_entries || true)
+    fi
     if [[ -n "$entries" && "$entries" != *"не знайдено"* ]]; then
         echo "$entries"
         while read -r num _; do

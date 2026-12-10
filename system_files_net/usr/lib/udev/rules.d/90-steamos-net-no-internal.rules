@@ -2,4 +2,6 @@
 # їх не показує й не монтує. Свій SSD у кейсі — USB, його правило не зачіпає.
 # root і далі може змонтувати будь-що вручну.
 SUBSYSTEM=="block", ENV{ID_BUS}=="ata|nvme|scsi", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
+# NVMe does not reliably get ID_BUS, so match the kernel name too.
+SUBSYSTEM=="block", KERNEL=="nvme*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
 SUBSYSTEM=="block", KERNEL=="mmcblk*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"

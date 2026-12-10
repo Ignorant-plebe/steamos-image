@@ -125,6 +125,18 @@ jobs:
             systemctl list-unit-files --no-legend | grep -E "uupd|rpm-ostreed-automatic|bootc-fetch|flatpak.*update|fwupd|packagekit|avahi|tailscale|automount" || true
             systemctl --global list-unit-files --no-legend | grep -E "flatpak|update|claude" || true
             ls /usr/lib/systemd/system-generators/ /usr/lib/udev/rules.d/ | grep -iE "mount|udisks" || true
+            echo "--- enabled timers (diag-measure must cover the network-heavy ones):"
+            systemctl list-unit-files --type=timer --state=enabled --no-legend || true
+            systemctl --global list-unit-files --type=timer --state=enabled --no-legend || true
+            echo "--- polkit udisks rules (ours must sort first):"
+            grep -l udisks /usr/share/polkit-1/rules.d/* /etc/polkit-1/rules.d/* 2>/dev/null || true
+            ls /usr/share/polkit-1/rules.d/ | head -3
+            echo "--- NVMe ID_BUS in persistent-storage rules:"
+            grep -n "nvme" /usr/lib/udev/rules.d/60-persistent-storage.rules | head -10 || true
+            # tcpdump -Z root must write into a 0700 dir owned by another uid (the session dir case).
+            install -d -m 0700 -o 1000 /tmp/sess
+            timeout 3 tcpdump -Z root -i lo -nn -s 96 -w /tmp/sess/t.pcap & sleep 1; ping -c 2 127.0.0.1 >/dev/null; wait || true
+            test -s /tmp/sess/t.pcap && tcpdump -r /tmp/sess/t.pcap -nn | head -3
             flent --version
             netserver -D -4 -L 127.0.0.1 &
             sleep 2

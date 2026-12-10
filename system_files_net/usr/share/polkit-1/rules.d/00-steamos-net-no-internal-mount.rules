@@ -1,3 +1,4 @@
+// 00-: polkit stops at the first rule that returns, in filename order, so ours must sort first.
 // Друга лінія після udev-правила: користувач не монтує, не розблоковує (BitLocker/LUKS)
 // і не змінює системні (незнімні) диски через udisks. Знімні USB — як звичайно.
 polkit.addRule(function (action, subject) {

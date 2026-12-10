@@ -54,7 +54,7 @@ mikrotik host user="diag":
 # Захоплення лише заголовків (snaplen 128): just capture enp1s0 60 "not port 22"
 capture iface secs="60" filter="":
     mkdir -p raw
-    sudo timeout {{ secs }} tcpdump -i {{ iface }} -nn -s 128 -w raw/cap-{{ iface }}-$(date +%H%M%S).pcap {{ filter }} || true
+    sudo timeout {{ secs }} tcpdump -Z root -i {{ iface }} -nn -s 128 -w raw/cap-{{ iface }}-$(date +%H%M%S).pcap {{ filter }} || true
     sudo chown -R "$(id -u):$(id -g)" raw
 
 # Що зараз у сесії
