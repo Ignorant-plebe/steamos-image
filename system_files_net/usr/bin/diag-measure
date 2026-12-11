@@ -14,6 +14,9 @@ SYSTEM_UNITS=(
     flatpak-system-update.timer flatpak-system-update.service
     steamos-image-flatpaks.service
     packagekit.service fwupd.service fwupd-refresh.timer
+    dnf-makecache.timer dnf-makecache.service
+    rpm-ostree-countme.timer rpm-ostree-countme.service
+    unbound-anchor.timer unbound-anchor.service
     tailscaled.service
     avahi-daemon.socket avahi-daemon.service
 )
