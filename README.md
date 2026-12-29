@@ -14,10 +14,11 @@
 Секретів, входів і ключів в образі немає.
 
 ## Варіант `steamos-image-net`
-Той самий образ на `bazzite:stable` без NVIDIA. Для переносного SSD, з яким діагностують мережі (запуск через F12 на чужому ПК).
+Той самий набір на [Fedora Kinoite](https://fedoraproject.org/atomic-desktops/kinoite/) 45, а не на Bazzite. Для переносного SSD, з яким діагностують мережі (запуск через F12 на чужому ПК).
+- **Чому не Bazzite:** її ядро підписане ключем ublue, і з Secure Boot без доданого MOK воно не стартує («bad shim signature»). Ядро Fedora підписане ключем, якому довіряє shim. CI перевіряє підпис ядра.
 - **Мережевий набір:** nmap, iperf3, mtr, fping, tcpdump, ethtool, net-snmp-utils, flent (з netperf), lldpd, arp-scan, iftop, nethogs. Flatpak: Wireshark, WinBox.
 - **Робочий шар:**
-  - внутрішні диски не автомонтуються: автомонтування Bazzite прибрано, правила udev і polkit;
+  - внутрішні диски не автомонтуються: правила udev і polkit;
   - RTC не пишеться (chrony без `rtcsync`);
   - журнал лише в RAM;
   - ім'я хоста `netdiag`, без LLMNR/mDNS.
@@ -37,7 +38,7 @@ sudo bootc switch ghcr.io/ignorant-plebe/steamos-image-net:latest
   ```
   sudo bootc switch ghcr.io/ignorant-plebe/steamos-image:latest
   ```
-- **Secure Boot:** як у Bazzite, `ujust enroll-secure-boot-key`.
+- **Secure Boot** (`steamos-image`): як у Bazzite, `ujust enroll-secure-boot-key`. Для `steamos-image-net` ключ не потрібен.
 
 ## Перевірка підпису
 ```

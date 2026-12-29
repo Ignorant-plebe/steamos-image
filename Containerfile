@@ -1,5 +1,5 @@
 # Варіанти задає матриця в .github/workflows/build.yml:
-#   main — bazzite-nvidia-open (ігри, дім); net — bazzite без NVIDIA (діагностика мереж).
+#   main — bazzite-nvidia-open (ігри, дім); net — Fedora Kinoite (діагностика мереж).
 # Global ARG: must precede the first FROM to be usable in a later FROM.
 ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-nvidia-open:stable
 
