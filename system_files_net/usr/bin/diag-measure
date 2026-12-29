@@ -6,7 +6,7 @@
 set -euo pipefail
 
 STATE=/run/diag/.measure-stopped
-# Missing units are skipped: names differ between Bazzite releases.
+# Missing units are skipped: names differ between base images.
 SYSTEM_UNITS=(
     uupd.timer uupd.service
     rpm-ostreed-automatic.timer rpm-ostreed-automatic.service
@@ -21,7 +21,8 @@ SYSTEM_UNITS=(
     avahi-daemon.socket avahi-daemon.service
 )
 USER_UNITS=(flatpak-user-update.timer flatpak-user-update.service claude-code-install.service)
-PROCS=(steam steamwebhelper)
+# pgrep -x compares the 15-char comm, hence the truncated DiscoverNotifier.
+PROCS=(steam steamwebhelper plasma-discover DiscoverNotifie)
 
 exists() { systemctl "$@" cat "${UNIT}" >/dev/null 2>&1; }
 

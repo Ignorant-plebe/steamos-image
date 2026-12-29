@@ -25,7 +25,7 @@ jobs:
     name: Build and push ${{ matrix.image_name }}
     runs-on: ubuntu-26.04
 
-    # Два варіанти з одного Containerfile: main (nvidia-open, ігри) і net (без NVIDIA, діагностика мереж).
+    # Два варіанти з одного Containerfile: main (nvidia-open, ігри) і net (Fedora Kinoite, діагностика мереж).
     # fail-fast off: a broken net build must not cancel the main one.
     strategy:
       fail-fast: false
@@ -37,10 +37,10 @@ jobs:
             image_desc: "Bazzite KDE + NVIDIA open з базовими програмами"
             image_keywords: "bootc,bazzite,nvidia,kde"
           - image_name: steamos-image-net
-            base_image: ghcr.io/ublue-os/bazzite:stable
+            base_image: quay.io/fedora/fedora-kinoite:45
             variant: net
-            image_desc: "Bazzite KDE без NVIDIA: переносна діагностика мереж"
-            image_keywords: "bootc,bazzite,kde,network,diagnostics"
+            image_desc: "Fedora Kinoite: переносна діагностика мереж"
+            image_keywords: "bootc,fedora,kinoite,kde,network,diagnostics"
 
     # just's dotenv-load does not override variables already in the environment.
     env:
@@ -104,6 +104,25 @@ jobs:
         run: |
           shellcheck -S warning build_files/build.sh system_files/usr/libexec/steamos-image-flatpaks system_files_net/usr/bin/diag-*
 
+      # The net image must boot on foreign PCs with Secure Boot and no MOK: its kernel has to be
+      # signed by the Fedora CA that Fedora's shim trusts. The main variant only prints its signer
+      # (ublue key), which doubles as a control that the check can tell them apart.
+      - name: Kernel signer
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          podman run --rm -e VARIANT "${IMAGE_NAME}:${DEFAULT_TAG}" bash -euc '
+            dnf5 install -y -q sbsigntools >/dev/null
+            shopt -s nullglob
+            kernels=(/usr/lib/modules/*/vmlinuz)
+            echo "kernels: ${kernels[*]}"
+            [[ ${#kernels[@]} -eq 1 ]]
+            sbverify --list "${kernels[0]}" | tee /tmp/sig
+            if grep -q "issuer:.*Fedora Secure Boot CA" /tmp/sig; then signer=fedora; else signer=other; fi
+            echo "signer=$signer variant=$VARIANT"
+            [[ "$VARIANT" != net || "$signer" == fedora ]]
+          '
+
       # PRs never push, so this is where the net image gets checked.
       - name: Verify net image
         if: matrix.variant == 'net'
@@ -117,10 +136,9 @@ jobs:
             just --justfile /usr/share/steamos-image/diag/justfile --working-directory /tmp --list
             cat /usr/share/steamos-image/flatpaks.list /usr/share/steamos-image/flatpaks.d/*.list
             if rpm -q ublue-os-media-automount-udev; then exit 1; fi
-            systemctl is-enabled ublue-os-media-automount.service || true
             if ls /usr/lib/udev/rules.d/ | grep -iE "automount"; then exit 1; fi
             grep -n rtcsync /etc/chrony.conf || echo "chrony.conf: no rtcsync"
-            systemctl is-enabled steamos-net-hostname.service
+            systemctl is-enabled steamos-net-hostname.service tailscaled.service
             cat /usr/lib/systemd/journald.conf.d/50-steamos-net.conf
             echo "--- update/background units present in base (for diag-measure):"
             systemctl list-unit-files --no-legend | grep -E "uupd|rpm-ostreed-automatic|bootc-fetch|flatpak.*update|fwupd|packagekit|avahi|tailscale|automount" || true

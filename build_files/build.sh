@@ -1,7 +1,10 @@
 #!/bin/bash
-# Збірка власного образу поверх Bazzite (KDE).
+# Збірка власного образу (KDE).
 # VARIANT=main — bazzite-nvidia-open, ігри й дім.
-# VARIANT=net  — bazzite без NVIDIA, переносна діагностика мереж (steamos-image-net).
+# VARIANT=net  — Fedora Kinoite, переносна діагностика мереж (steamos-image-net).
+#   Not Bazzite: its kernel is signed with the ublue key, so on a foreign PC with Secure Boot
+#   and no MOK enrolled GRUB fails with "bad shim signature" (seen 2026-12-29).
+#   Fedora's shim trusts Fedora's own kernel. Never replace the kernel in this variant.
 # У шар образу — лише CLI-інструменти. GUI-програми — Flatpak: їх ставить служба
 # при першому завантаженні за списками /usr/share/steamos-image/flatpaks.list і flatpaks.d/*.list.
 
@@ -20,9 +23,13 @@ chmod 0755 /usr/libexec/steamos-image-flatpaks
 ### Пакети в образі
 # gh — GitHub CLI, nodejs/npm — для інструментів розробки. git і python3 вже є в базі.
 dnf5 install -y gh nodejs npm
+# Bazzite ships these, Kinoite does not.
+if [[ "$VARIANT" == net ]]; then
+    dnf5 install -y tailscale just
+fi
 
 ### Служби
-# Tailscale вже є в Bazzite: вмикаємо демон. Вхід (tailscale up) робить власник.
+# Tailscale: вмикаємо демон. Вхід (tailscale up) робить власник.
 systemctl enable tailscaled.service
 # Flatpak-програми при першому завантаженні й після зміни списку.
 systemctl enable steamos-image-flatpaks.service
@@ -41,15 +48,8 @@ NET_PKGS=(nmap iperf3 mtr fping tcpdump ethtool net-snmp-utils flent
 dnf5 install -y "${NET_PKGS[@]}"
 printf '%s\n' "${NET_PKGS[@]}" > /usr/share/steamos-image/net-packages.list
 
-# Внутрішні диски клієнта не чіпаємо: Bazzite сам автомонтує незнімні розділи
-# (ublue-os-media-automount, від root, polkit його не зупиняє). Прибираємо й маскуємо.
-if rpm -q ublue-os-media-automount-udev; then
-    dnf5 remove -y ublue-os-media-automount-udev
-fi
-systemctl mask ublue-os-media-automount.service
-# SteamOS rules from jupiter-hw-support mount every mmcblk* (internal eMMC on cheap laptops)
-# and sd* labelled steamgames; the hwsupport script runs as root, so remove them.
-rm -f /usr/lib/udev/rules.d/99-steamos-automount.rules /usr/lib/udev/rules.d/99-framework-steam-automount.rules
+# Внутрішні диски клієнта не чіпаємо. Kinoite сам їх не монтує (автомонтування було в Bazzite,
+# CI перевіряє, що правил automount немає); решту закривають правила udev і polkit.
 
 # RTC не пишемо: chrony з rtcsync вмикає 11-хвилинну синхронізацію ядра в RTC.
 if [[ -f /etc/chrony.conf ]]; then
