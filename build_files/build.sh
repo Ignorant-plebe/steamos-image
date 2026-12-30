@@ -63,4 +63,9 @@ systemctl mask systemd-timesyncd.service
 # Тиша в мережі клієнта: без mDNS-анонсів імені.
 systemctl disable avahi-daemon.service avahi-daemon.socket || true
 
+# plasma-setup (KDE first-run wizard) replaces the login screen when /etc/plasma-setup-done is missing,
+# which is the case after `bootc switch` from Bazzite even though a user already exists (seen 2026-12-30).
+# Masked: the installer or the previous system has already created the user.
+systemctl mask plasma-setup.service
+
 systemctl enable steamos-net-hostname.service
